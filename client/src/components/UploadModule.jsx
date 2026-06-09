@@ -1,6 +1,7 @@
 import React, { useState, useRef } from 'react';
-import { UploadCloud, Image as ImageIcon } from 'lucide-react';
+import { UploadCloud, Image as ImageIcon, Loader2 } from 'lucide-react';
 import { useAppStore } from '../store/useAppStore';
+import { useAuthStore } from '../features/auth/store/useAuthStore';
 import { uploadDesign } from '../services/api';
 import { socket } from '../services/socket';
 
@@ -13,6 +14,7 @@ const UploadModule = () => {
   const fileInputRef = useRef(null);
   const isRequestingRef = useRef(false);
   
+  const { user, updateTokenBalance } = useAuthStore();
   const { 
     isAnalyzing, 
     setIsAnalyzing, 
@@ -71,15 +73,29 @@ const UploadModule = () => {
   const handleAnalyze = async () => {
     if (!file || cooldown > 0 || isAnalyzing || isRequestingRef.current) return;
     
+    setError('');
+
+    // Pre-validate token balance locally
+    const currentTokens = user?.tokenBalance !== undefined ? user.tokenBalance : 9;
+    if (currentTokens < 3) {
+      setError('Insufficient tokens. Please wait for the weekly refresh.');
+      return;
+    }
+
     isRequestingRef.current = true;
     setIsAnalyzing(true);
-    setError('');
     setAnalysisResult(null);
     setAnalysisProgress('Preparing image...');
     
     try {
       const response = await uploadDesign(file, socket.id);
       setAnalysisResult(response.analysis);
+      
+      // Update token balance in store with values from response
+      if (response.tokenBalance !== undefined) {
+        updateTokenBalance(response.tokenBalance);
+      }
+      
       startCooldown();
     } catch (err) {
       setError(err.message || 'Failed to analyze design.');
@@ -101,6 +117,31 @@ const UploadModule = () => {
         return prev - 1;
       });
     }, 1000);
+  };
+
+  const currentTokens = user?.tokenBalance !== undefined ? user.tokenBalance : 9;
+  const hasEnoughTokens = currentTokens >= 3;
+  const isButtonDisabled = !file || isAnalyzing || cooldown > 0 || !hasEnoughTokens;
+
+  const getButtonContent = () => {
+    if (isAnalyzing && cooldown === 0) {
+      return (
+        <span className="flex items-center justify-center gap-2">
+          <Loader2 className="w-5 h-5 animate-spin" />
+          Analyzing...
+        </span>
+      );
+    }
+    
+    if (cooldown > 0) {
+      return `Ready again in ${cooldown}s`;
+    }
+
+    if (!hasEnoughTokens) {
+      return 'Insufficient Tokens (Need 3 Tokens)';
+    }
+
+    return 'Analyze Design • 3 Tokens';
   };
 
   return (
@@ -154,12 +195,11 @@ const UploadModule = () => {
 
       <button
         onClick={handleAnalyze}
-        disabled={!file || isAnalyzing || cooldown > 0}
-        className="w-full py-4 rounded-xl font-bold text-white transition-all shadow-md disabled:opacity-50 disabled:cursor-not-allowed bg-[var(--color-stormy)] hover:bg-[var(--color-stormy)]/90"
+        disabled={isButtonDisabled}
+        title="This action consumes 3 tokens."
+        className="w-full py-4 rounded-xl font-bold text-white transition-all shadow-md disabled:opacity-50 disabled:cursor-not-allowed bg-[var(--color-stormy)] hover:bg-[var(--color-stormy)]/90 cursor-pointer"
       >
-        {isAnalyzing && cooldown === 0 ? 'Analyzing Design...' : 
-         cooldown > 0 ? `Ready again in ${cooldown}s` : 
-         'Analyze Design'}
+        {getButtonContent()}
       </button>
     </div>
   );

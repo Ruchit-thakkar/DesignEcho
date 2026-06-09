@@ -5,8 +5,15 @@ export const uploadDesign = async (file, socketId) => {
   formData.append('image', file);
   formData.append('socketId', socketId);
 
+  const token = localStorage.getItem('token');
+  const headers = {};
+  if (token) {
+    headers['Authorization'] = `Bearer ${token}`;
+  }
+
   const response = await fetch(`${API_URL}/analysis/upload`, {
     method: 'POST',
+    headers: headers,
     body: formData,
   });
 
